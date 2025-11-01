@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VibeNow Map</title>
+    <script src='https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js'></script>
+    <link href='https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css' rel='stylesheet' />
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a1628; }
+        #map { width: 100%; height: 100vh; }
+        
+        .mapboxgl-ctrl-top-left,
+        .mapboxgl-ctrl-top-right {
+            display: none;
+        }
+
+        .mapboxgl-popup-content {
+            background: rgba(10, 22, 40, 0.95) !important;
+            border: 2px solid #00d4ff !important;
+            border-radius: 8px !important;
+            color: #00d4ff;
+            padding: 12px !important;
+            font-size: 13px;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+        }
+
+        .mapboxgl-popup-tip {
+            border-top-color: #00d4ff !important;
+        }
+
+        .marker {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: 2px solid #00d4ff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .marker:hover {
+            transform: scale(1.3);
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.8);
+        }
+
+        .marker.food { background: #ff00ff; box-shadow: 0 0 15px rgba(255, 0, 255, 0.6); }
+        .marker.events { background: #00ff00; box-shadow: 0 0 15px rgba(0, 255, 0, 0.6); }
+        .marker.nightlife { background: #ffff00; box-shadow: 0 0 15px rgba(255, 255, 0, 0.6); }
+        .marker.outdoor { background: #00d4ff; box-shadow: 0 0 15px rgba(0, 212, 255, 0.6); }
+
+        .loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #00d4ff; font-size: 18px; z-index: 50; }
+        .loading.hidden { display: none; }
+
+        .user-marker {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #00d4ff;
+            border: 3px solid #ff00ff;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.8);
+        }
+    </style>
+</head>
+<body>
+    <div id='map'></div>
+    <div class="loading" id="loading">Caricamento mappa...</div>
+
+    <script>
+        // ⚠️ SOSTITUISCI CON LE TUE CREDENZIALI SUPABASE
+        const SUPABASE_URL = 'https://dtykufuagxoqdtdalvyt.supabase.co'
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0eWt1ZnVhZ3hvcWR0ZGFsdnl0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE5NTM4MzQsImV4cCI6MjA3NzUyOTgzNH0.5577aEMGIEa3pUd8AK-1EmR6iVWpFDGSq_8zyAl729c'
+
+        mapboxgl.accessToken = 'pk.eyJ1IjoiZWxhZ2FiaWEiLCJhIjoiY21oZnd4ODJsMDMzNTJrcXZ0dnVxa21kYiJ9.PBKZrjAX0iGRpo0ztAafgg';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+        let map;
+        let defaultCenter = [9.1900, 45.4642];
+        let markers = [];
+
+        // Aggiungi marker alla mappa
+        function addMarker(vibe) {
+            const el = document.createElement('div');
+            el.className = `marker ${vibe.category}`;
+            el.innerHTML = '●';
+
+            const popup = new mapboxgl.Popup({ offset: 25 }).setHTML(
+                `<strong>${vibe.title}</strong><br><small>${vibe.address || 'Location'}</small>`
+            );
+
+            new mapboxgl.Marker(el)
+                .setLngLat([vibe.longitude, vibe.latitude])
+                .setPopup(popup)
+                .addTo(map);
+
+            markers.push(el);
+        }
+
+        // Carica vibes da Supabase
+        async function loadVibes() {
+            const { data, error } = await supabase
+                .from('vibes')
+                .select('*')
+                .limit(50)
+
+            if (error) {
+                console.error('Errore caricamento vibes:', error)
+                return
+            }
+
+            data.forEach(vibe => addMarker(vibe))
+        }
+
+        // Geolocalizzazione automatica
+        function getUserLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        const { latitude, longitude } = position.coords;
+                        initMap([longitude, latitude]);
+                    },
+                    (error) => {
+                        console.warn('Geolocalizzazione non disponibile:', error);
+                        initMap(defaultCenter);
+                    }
+                );
+            } else {
+                initMap(defaultCenter);
+            }
+        }
+
+        // Inizializza mappa
+        function initMap(center) {
+            map = new mapboxgl.Map({
+                container: 'map',
+                style: 'mapbox://styles/mapbox/dark-v11',
+                center: center,
+                zoom: 14
+            });
+
+            map.on('load', () => {
+                document.getElementById('loading').classList.add('hidden');
+                loadVibes();
+                subscribeToRealtimeUpdates();
+            });
+        }
+
+        // REAL-TIME: Subscribe a nuovi vibes
+        function subscribeToRealtimeUpdates() {
+            supabase
+                .channel('vibes_channel')
+                .on(
+                    'postgres_changes',
+                    {
+                        event: 'INSERT',
+                        schema: 'public',
+                        table: 'vibes'
+                    },
+                    (payload) => {
+                        console.log('✅ Nuovo vibe ricevuto:', payload.new);
+                        addMarker(payload.new);
+                    }
+                )
+                .subscribe()
+        }
+
+        // Avvia quando pagina carica
+        window.addEventListener('load', getUserLocation);
+
+        console.log('✅ VibeNow Map Ready');
+    </script>
+</body>
+</html>
